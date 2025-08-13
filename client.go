@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/weaviate/weaviate-go-client/v4/weaviate"
 	"github.com/weaviate/weaviate-go-client/v4/weaviate/filters"
 	"github.com/weaviate/weaviate-go-client/v4/weaviate/graphql"
+	"github.com/weaviate/weaviate/entities/models"
 )
 
 type ClientService struct {
@@ -24,6 +26,23 @@ func NewClientService() (*ClientService, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	classObj := &models.Class{
+		Class:      "Carrier",
+		Vectorizer: "text2vec-ollama",
+		ModuleConfig: map[string]interface{}{
+			"text2vec-ollama": map[string]interface{}{
+				"apiEndpoint": "http://host.docker.internal:11434",
+				"model":       "nomic-embed-text",
+			},
+			"generative-ollama": map[string]interface{}{ // Configure the Ollama generative integration
+				"apiEndpoint": "http://host.docker.internal:11434", // Allow Weaviate from within a Docker container to contact your Ollama instance
+				"model":       "llama3.2",                          // The model to use
+			},
+		},
+	}
+
+	client.Schema().ClassUpdater().WithClass(classObj).Do(context.Background())
 
 	return &ClientService{Client: client}, nil
 }
@@ -56,6 +75,7 @@ func (s *ClientService) GenerateEmbeddings(text string) ([]float32, error) {
 }
 
 func (s *ClientService) StoreCarrierEmbedding(text string, primary_key int64) error {
+	fmt.Println(primary_key)
 	deleteErr := s.DeleteExisingEmbedding(primary_key)
 	if deleteErr != nil {
 		return deleteErr
@@ -81,14 +101,15 @@ func (s *ClientService) StoreCarrierEmbedding(text string, primary_key int64) er
 func (s *ClientService) DeleteExisingEmbedding(primary_key int64) error {
 	result, err := s.Client.GraphQL().Get().
 		WithClassName("Carrier").
-		WithFields(graphql.Field{Name: "_additional", Fields: []graphql.Field{
-			{Name: "id"},
-		}}).
+		WithFields(graphql.Field{Name: "text"}, graphql.Field{Name: "primary_key"}, graphql.Field{Name: "_additional", Fields: []graphql.Field{{Name: "distance"}}}).
 		WithWhere(filters.Where().
 			WithPath([]string{"primary_key"}).
 			WithOperator(filters.Equal).
-			WithValueInt(primary_key)).
-		WithLimit(1).
+			WithValueNumber(float64(primary_key))).
+		WithFields(graphql.Field{Name: "_additional", Fields: []graphql.Field{
+			{Name: "id"},
+		}}).
+		WithLimit(10).
 		Do(context.Background())
 	if err != nil {
 		return err
@@ -112,16 +133,17 @@ func (s *ClientService) DeleteExisingEmbedding(primary_key int64) error {
 		return nil
 	}
 
-	existing := dataList[0].(map[string]interface{})
-	additional := existing["_additional"].(map[string]interface{})
-	existingID := additional["id"].(string)
-
-	err = s.Client.Data().Deleter().
-		WithClassName("Carrier").
-		WithID(existingID).
-		Do(context.Background())
-	if err != nil {
-		return err
+	for _, v := range dataList {
+		c := v.(map[string]interface{})
+		additional := c["_additional"].(map[string]interface{})
+		existingID := additional["id"].(string)
+		err = s.Client.Data().Deleter().
+			WithClassName("Carrier").
+			WithID(existingID).
+			Do(context.Background())
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil

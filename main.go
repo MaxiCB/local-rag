@@ -8,15 +8,6 @@ import (
 	"strconv"
 )
 
-var carrierText = `search_document: Acme Logistics is a trucking carrier based in Dallas, Texas, United States. 
-They operate flatbed and dry van equipment and serve the Midwest and Southeast regions. 
-Specializations include hazmat and oversize loads. 
-Insurance status is active, with a safety rating of satisfactory. 
-Status: active and preferred carrier. 
-Additional notes: Known for timely deliveries and excellent customer service.`
-
-var searchText = `search_query: flatbed carriers in Texas with hazmat certification`
-
 type EmbedRequest struct {
 	Text       string `json:"text"`
 	PrimaryKey int64  `json:"primary_key"`
@@ -55,7 +46,7 @@ func embedHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := cs.StoreCarrierEmbedding("search_document"+req.Text, req.PrimaryKey)
+	err := cs.StoreCarrierEmbedding("search_document: "+req.Text, req.PrimaryKey)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to store embedding: %v", err), http.StatusInternalServerError)
 		return
@@ -85,7 +76,7 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	results, err := cs.RetrieveByQuery("search_query"+query, limit)
+	results, err := cs.RetrieveByQuery("search_query: "+query, limit)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Search failed: %v", err), http.StatusInternalServerError)
 		return
